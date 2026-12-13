@@ -1933,17 +1933,25 @@ llvm::Value *LoadFromMemory(const IntrinsicTable &intrinsics,
 
   switch (type->getTypeID()) {
     case llvm::Type::HalfTyID: {
+#if LLVM_VERSION_MAJOR >= 23
+      // `llvm.convert.from.fp16` no longer exists. Widening the 16 raw bits to
+      // `float` and truncating back to `half` only reinterpreted them (at most
+      // quieting a signalling NaN), so load the bits as they are.
+      return ir.CreateBitCast(ir.CreateCall(intrinsics.read_memory_16, args_2),
+                              type);
+#else
       llvm::Type *types[] = {llvm::Type::getFloatTy(context)};
-#if LLVM_VERSION_MAJOR >= 21
+#  if LLVM_VERSION_MAJOR >= 21
       auto converter = llvm::Intrinsic::getOrInsertDeclaration(
           module, llvm::Intrinsic::convert_from_fp16, types);
-#else
+#  else
       auto converter = llvm::Intrinsic::getDeclaration(
           module, llvm::Intrinsic::convert_from_fp16, types);
-#endif  // LLVM_VERSION_MAJOR
+#  endif  // LLVM_VERSION_MAJOR
       llvm::Value *conv_args[] = {
           ir.CreateCall(intrinsics.read_memory_16, args_2)};
       return ir.CreateFPTrunc(ir.CreateCall(converter, conv_args), type);
+#endif  // LLVM_VERSION_MAJOR
     }
 
     case llvm::Type::FloatTyID:
@@ -2116,17 +2124,25 @@ llvm::Value *StoreToMemory(const IntrinsicTable &intrinsics,
   auto type = val_to_store->getType();
   switch (type->getTypeID()) {
     case llvm::Type::HalfTyID: {
+#if LLVM_VERSION_MAJOR >= 23
+      // `llvm.convert.to.fp16` no longer exists. Extending `half` to `float`
+      // and converting back to 16 raw bits only reinterpreted them (at most
+      // quieting a signalling NaN), so store the bits as they are.
+      args_3[2] =
+          ir.CreateBitCast(val_to_store, llvm::Type::getInt16Ty(context));
+#else
       llvm::Type *types[] = {llvm::Type::getFloatTy(context)};
-#if LLVM_VERSION_MAJOR >= 21
+#  if LLVM_VERSION_MAJOR >= 21
       auto converter = llvm::Intrinsic::getOrInsertDeclaration(
           module, llvm::Intrinsic::convert_to_fp16, types);
-#else
+#  else
       auto converter = llvm::Intrinsic::getDeclaration(
           module, llvm::Intrinsic::convert_to_fp16, types);
-#endif  // LLVM_VERSION_MAJOR
+#  endif  // LLVM_VERSION_MAJOR
       llvm::Value *conv_args[] = {
           ir.CreateFPExt(val_to_store, llvm::Type::getFloatTy(context))};
       args_3[2] = ir.CreateCall(converter, conv_args);
+#endif  // LLVM_VERSION_MAJOR
 
       return ir.CreateCall(intrinsics.write_memory_16, args_3);
     }
